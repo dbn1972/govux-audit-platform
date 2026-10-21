@@ -31,6 +31,10 @@ export default function NewAudit() {
   const [reqReason, setReqReason] = useState("");
   const [reqMsg, setReqMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [reqBusy, setReqBusy] = useState(false);
+  // Pages the requester wants covered specifically. Kept as raw text so a
+  // half-typed URL is never silently discarded; parsed on submit.
+  const [pagesText, setPagesText] = useState("");
+  const [showPages, setShowPages] = useState(false);
 
   // Only verified domains can be audited (the API enforces this too). Pre-select
   // the one passed from the dashboard's "Run audit →" link when it's present.
@@ -47,10 +51,10 @@ export default function NewAudit() {
   }, []);
 
   async function submit() {
-    if (!domainId || busy) return;
+    if (!domainId || busy || tooManyPages) return;
     setBusy(true); setErr("");
     try {
-      const res = await api.submitAudit(domainId, depth);   // -> 202 { task_id }
+      const res = await api.submitAudit(domainId, depth, namedPages);   // -> 202 { task_id }
       router.push(`/audits/${res.task_id}`);
     } catch (e: any) {
       setErr(e?.message || "Could not start the audit. Please try again.");
@@ -74,6 +78,10 @@ export default function NewAudit() {
      distinguished that from a genuine empty estate — so an unreachable API
      told a department with three verified domains to go and register one. */
   const noDomains = !err && domains != null && domains.length === 0;
+  const namedPages = pagesText.split(/[\n,]/).map(p => p.trim()).filter(Boolean);
+  const selected = domains?.find(d => d.id === domainId);
+  // the homepage is always page 1, so the named list competes for the rest
+  const tooManyPages = namedPages.length > depth;
 
   return (
     <AppShell>
@@ -128,6 +136,64 @@ export default function NewAudit() {
                         {n} {n === 1 ? "page" : "pages"}
                       </button>
                     ))}
+                  </div>
+                  {/* The number is a BUDGET, and the engine picks all but the
+                      first itself — runner.js: homepage in place, then
+                      diversify() round-robins the sitemap + homepage links by
+                      first path segment. Nothing on this screen said so, so a
+                      reader had to run an audit and open Compare to discover
+                      which pages had been judged. */}
+                  <p className="gx-muted ux4g-fs-14 ux4g-mt-2xs ux4g-mb-s">
+                    We always audit the homepage, then sample
+                    {" "}{depth === 1 ? "no others" : `up to ${depth - 1} more`} from your
+                    sitemap and the links on it — one per section (<code>/about</code>,
+                    {" "}<code>/schemes</code>, …) so the score reflects breadth rather than
+                    one corner of the site. Pages disallowed by <code>robots.txt</code> are
+                    skipped, and a site asking for a long <code>Crawl-delay</code> may yield
+                    fewer. Every audit lists the pages it actually reached under
+                    {" "}<b>Compare &amp; page coverage</b>.
+                  </p>
+                  {/* Naming pages was impossible: the engine chose all but the
+                      homepage, so a team that cared about one service journey
+                      could only run the audit and hope it was sampled. */}
+                  <div className="ux4g-mb-s">
+                    <button type="button"
+                      className="ux4g-btn ux4g-btn-text-primary ux4g-btn-sm ux4g-p-none"
+                      aria-expanded={showPages} aria-controls="named-pages"
+                      onClick={() => setShowPages(v => !v)}>
+                      <Icon name={showPages ? "chevron-up" : "chevron-down"} size={14}
+                        className="ux4g-mr-2xs" />
+                      {namedPages.length
+                        ? `${namedPages.length} page${namedPages.length === 1 ? "" : "s"} chosen by hand`
+                        : "Choose specific pages instead of letting us sample"}
+                    </button>
+                    {showPages && (
+                      <div id="named-pages" className="ux4g-mt-xs" style={{ maxWidth: 560 }}>
+                        <div className="ux4g-textarea-container ux4g-textarea-md ux4g-w-100">
+                          <label className="ux4g-label-m-default" htmlFor="audit-pages">
+                            Pages to include <span className="gx-muted">(one per line)</span>
+                          </label>
+                          <div className="ux4g-textarea">
+                            <textarea id="audit-pages" className="ux4g-textarea-input gx-mono" rows={4}
+                              value={pagesText} onChange={(e) => setPagesText(e.target.value)}
+                              placeholder={selected
+                                ? `https://${selected.url}/services\nhttps://${selected.url}/contact`
+                                : "https://example.gov.in/services"} />
+                          </div>
+                          <div className="ux4g-input-helper">
+                            <span className="ux4g-input-helper-text">
+                              These are audited first; the rest of the budget is filled by sampling as
+                              usual. They must be on <b>{selected?.url || "the selected domain"}</b>, and
+                              any page disallowed by <code>robots.txt</code> is still skipped and reported.
+                            </span>
+                          </div>
+                        </div>
+                        {tooManyPages && (
+                          <StatusLine ok={false} className="ux4g-mt-xs"
+                            text={`${namedPages.length} pages listed but the budget is ${depth}. Raise the page count or remove some.`} />
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="ux4g-d-flex ux4g-ai-center ux4g-flex-wrap ux4g-gap-xs">
                     <span className="ux4g-tag-tonal-neutral ux4g-tag-s">Covers up to {freePages} pages · free</span>
@@ -196,7 +262,7 @@ export default function NewAudit() {
                 <span className="ux4g-tag-tonal-neutral ux4g-tag-s ux4g-mr-2xs">414</span>
                 <span className="ux4g-tag-tonal-neutral ux4g-tag-s ux4g-mr-2xs">768</span>
                 <span className="ux4g-tag-tonal-neutral ux4g-tag-s">1440</span></div>
-              <button className="ux4g-btn ux4g-btn-primary ux4g-btn-md ux4g-w-100" onClick={submit} disabled={busy || !domainId}>
+              <button className="ux4g-btn ux4g-btn-primary ux4g-btn-md ux4g-w-100" onClick={submit} disabled={busy || !domainId || tooManyPages}>
                 {busy ? "Submitting…" : <><Icon name="play-fill" size={16} className="ux4g-mr-2xs" />Submit — get task ID</>}</button>
             </div></div>
           </div>

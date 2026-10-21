@@ -17,7 +17,7 @@ from .. import models
 from ..deps import current_user, owned_domain
 from ..schemas import AuditCreate, AuditAccepted, AuditStatus, BulkScanCreate
 from ..services import (queue, remediation, ml_priority, cache, settings_store,
-                        llm_advisor, evidence_pack)
+                        llm_advisor, evidence_pack, url_validate)
 from ..services import scoring
 from ..services import review as review_svc
 from ..services.scoring import CATEGORY_WEIGHTS
@@ -69,6 +69,30 @@ def submit_audit(body: AuditCreate, user: models.User = Depends(current_user),
                 f"Scanning more than {free_pages} pages needs admin approval — "
                 f"POST /v1/scan-requests for {body.depth} pages.")
 
+    # Hand-listed pages must belong to the domain whose ownership was proven —
+    # invariant #4 does not stop at the host, it is the whole point of the
+    # verification. A URL on any other host is a request to crawl something
+    # this organisation has not proven it controls, so it is refused rather
+    # than quietly dropped. url_validate re-applies the gov-TLD and SSRF
+    # checks the scanner itself uses.
+    pages: list[str] = []
+    for raw in body.pages:
+        v = url_validate.validate(raw)
+        if not v["ok"]:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{raw}: {v['error']}")
+        if v["host"].lower() != domain.url.lower():
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"{raw} is not on {domain.url}. Only pages of the verified domain can be "
+                f"listed; register {v['host']} separately to audit it.")
+        if v["url"] not in pages:
+            pages.append(v["url"])
+    if len(pages) > body.depth:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"{len(pages)} pages listed but the crawl budget is {body.depth}. "
+            f"Raise the page count or remove some.")
+
     # idempotency: refuse a second concurrent run of the same domain. Serialise the
     # check-then-insert with a per-domain transaction advisory lock so two racing
     # submits can't both pass the "running?" check (TOCTOU) — auto-released on commit.
@@ -86,7 +110,7 @@ def submit_audit(body: AuditCreate, user: models.User = Depends(current_user),
         domain_id=domain.id, engine_version=settings.engine_version,
         requested_by=user.id, status="queued",
         scope={"depth": body.depth, "devices": body.devices, "browsers": body.browsers,
-               "webhook_url": body.webhook_url},
+               "webhook_url": body.webhook_url, "pages": pages},
     )
     db.add(audit)
     db.commit()

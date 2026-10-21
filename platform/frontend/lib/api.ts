@@ -107,8 +107,11 @@ export const api = {
     req(`/v1/scan-requests/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
   revokeDevice: (id: string) => req(`/v1/auth/devices/${id}`, { method: "DELETE" }),
   listDomains: () => req("/v1/domains"),
-  submitAudit: (domain_id: string, depth: number = 10) =>
-    req("/v1/audits", { method: "POST", body: JSON.stringify({ domain_id, depth }) }),
+  // `pages` seeds the crawl: the engine audits those first, then fills the
+  // remaining budget with its own sampling. Must be on the verified domain.
+  submitAudit: (domain_id: string, depth: number = 10, pages: string[] = []) =>
+    req("/v1/audits", { method: "POST",
+        body: JSON.stringify({ domain_id, depth, ...(pages.length ? { pages } : {}) }) }),
   cancelAudit: (taskId: string) =>
     req(`/v1/audits/${taskId}/cancel`, { method: "POST" }),
   listAudits: () => req("/v1/audits"),

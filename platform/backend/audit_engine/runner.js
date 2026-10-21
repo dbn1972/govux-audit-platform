@@ -511,14 +511,31 @@ async function main() {
   const pool = candidates.filter(u => robotsAllows(robotsRules, pathOf(u)));
   const excluded = candidates.length - pool.length;
 
+  // Pages the operator named explicitly. They SEED the crawl — audited first,
+  // with discovery topping up whatever budget is left — because a hand-picked
+  // list is easily one section of a site, and the score assumes breadth.
+  //
+  // They are NOT exempt from robots.txt. The homepage is, because it is the
+  // verified audit target; a discovered-or-named sub-page is not the same
+  // claim, and the person running the audit is not always the person who
+  // wrote robots.txt. Blocked entries are reported rather than dropped
+  // silently, so a missing page is explainable.
+  const named = [...new Set((Array.isArray(input.pages) ? input.pages : [])
+    .map(u => { try { return new URL(String(u), origin).href; } catch { return null; } })
+    .filter(u => u && u.startsWith(origin) && u !== url))];
+  const namedAllowed = named.filter(u => robotsAllows(robotsRules, pathOf(u)));
+  const namedBlocked = named.filter(u => !robotsAllows(robotsRules, pathOf(u)));
+
   // respect Crawl-delay in full when the site asks for one, floored at our own
   // 400ms politeness delay; the total-wait budget then decides how many pages
   // we can still afford to visit at that rate
   const crawlDelayMs = Math.max(400, (robotsRules.crawlDelay || 0) * 1000);
   const affordable = Math.floor(MAX_TOTAL_DELAY_MS / crawlDelayMs);
   const pageBudget = Math.min(Math.max(0, depth - 1), affordable);
-  const extra = diversify(pool, pageBudget);
-  const rateLimited = pageBudget < Math.min(pool.length, depth - 1);
+  const seeded = namedAllowed.slice(0, pageBudget);
+  const extra = [...seeded,
+                 ...diversify(pool.filter(u => !seeded.includes(u)), pageBudget - seeded.length)];
+  const rateLimited = pageBudget < Math.min(pool.length + namedAllowed.length, depth - 1);
 
   const pageResults = [homeResult];
   for (const p of extra) {
@@ -588,10 +605,18 @@ async function main() {
                        ? `Ask the operator to allow-list the "${BOT_TOKEN}" user-agent (${BOT_URL}).`
                        : "Crawler disclosure is disabled (GOVUX_UA_DISCLOSE=0); the block is IP- or rate-based.") },
     coverage: { sitemap_urls: fromSitemap.length, discovered: pool.length + 1,
-                pages_audited: pages.length, sampling: "diversified across site sections",
+                pages_audited: pages.length,
+                sampling: named.length
+                  ? "operator-named pages first, then diversified across site sections"
+                  : "diversified across site sections",
                 // stated openly so a low page count is explainable rather than
                 // looking like the crawler simply failed
                 robots_excluded: excluded, crawl_delay_ms: crawlDelayMs,
+                // what the operator asked for by hand, and what became of it
+                requested_pages: named.length,
+                requested_audited: seeded.length,
+                requested_blocked_by_robots: namedBlocked,
+                requested_over_budget: Math.max(0, namedAllowed.length - seeded.length),
                 // true when the site's own Crawl-delay, not our depth setting,
                 // is what limited coverage
                 limited_by_crawl_delay: rateLimited },

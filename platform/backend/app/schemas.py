@@ -58,6 +58,11 @@ class AuditCreate(BaseModel):
     devices: list[str] = ["desktop", "mobile"]
     browsers: list[str] = ["chromium", "firefox", "webkit"]
     webhook_url: Optional[str] = None
+    # Pages the requester wants covered specifically. They SEED the crawl —
+    # audited first, with the engine's own sampling filling the rest of the
+    # budget — so naming a page never costs the breadth the score assumes.
+    # Must be on the verified domain itself; see submit_audit for why.
+    pages: list[str] = Field(default_factory=list, max_length=25)
 
 
 class AuditAccepted(BaseModel):

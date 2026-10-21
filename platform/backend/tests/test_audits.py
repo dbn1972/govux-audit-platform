@@ -32,7 +32,7 @@ def test_requested_depth_reaches_the_engine(client, ctx, verified_domain, monkey
     from app import worker
     seen = {}
 
-    def _capture(url, screenshot_path=None, depth=None):
+    def _capture(url, screenshot_path=None, depth=None, pages=None):
         seen["depth"] = depth
         return {"url": url,
                 "categories": {"accessibility": 80, "usability": 70, "gigw": 75, "design": 70,
@@ -56,7 +56,7 @@ def test_depth_below_one_is_rejected(client, ctx, verified_domain):
 
 def test_status_and_report_lifecycle(client, ctx, verified_domain, db, monkeypatch):
     from app import worker
-    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None: {
+    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None, pages=None: {
         "url": url,
         "categories": {"accessibility": 40, "usability": 70, "gigw": 80, "design": 70,
                        "performance": 65, "responsiveness": 60, "content": 62, "trust": 90},
@@ -89,7 +89,7 @@ def test_unreachable_site_yields_insufficient_evidence_not_a_band(
     unreachable / zero pages analysed) must NOT be scored — no band, no false
     verdict. This is the umang.gov.in case: unreachable -> all-60 fillers."""
     from app import worker
-    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None: {
+    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None, pages=None: {
         "url": url,
         # fillers the engine emits when nothing loaded — must be ignored
         "categories": {"accessibility": 60, "usability": 60, "gigw": 60, "design": 70,
@@ -111,7 +111,7 @@ def test_unreachable_site_yields_insufficient_evidence_not_a_band(
 
 def test_history_and_compare(client, ctx, verified_domain, db, monkeypatch):
     from app import worker
-    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None: {
+    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None, pages=None: {
         "url": url, "categories": {k: 70 for k in
             ["accessibility", "usability", "gigw", "design", "performance", "responsiveness", "content", "trust"]},
         "cwv": {}, "findings": []})
@@ -133,7 +133,7 @@ def test_history_and_compare(client, ctx, verified_domain, db, monkeypatch):
 
 def test_compare_with_no_prior_audit_reports_no_baseline(client, ctx, verified_domain, monkeypatch):
     from app import worker
-    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None: {
+    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None, pages=None: {
         "url": url, "categories": {k: 70 for k in
             ["accessibility", "usability", "gigw", "design", "performance", "responsiveness", "content", "trust"]},
         "cwv": {}, "findings": []})
@@ -155,7 +155,7 @@ def test_compare_defaults_to_the_most_recent_prior_audit_with_real_diffs(
     — auto-selecting the domain's previous completed audit with no `against`."""
     from app import worker
 
-    def engine_v1(url, screenshot_path=None, depth=None):
+    def engine_v1(url, screenshot_path=None, depth=None, pages=None):
         return {"url": url, "categories": {k: 60 for k in
                     ["accessibility", "usability", "gigw", "design", "performance", "responsiveness", "content", "trust"]},
                 "cwv": {}, "findings": [
@@ -167,7 +167,7 @@ def test_compare_defaults_to_the_most_recent_prior_audit_with_real_diffs(
                           {"url": url + "apply", "status": "analysed", "page_score": 40}],
                 "pages_total": 2, "evidence": {"home_reachable": True, "pages_analysed": 2, "pages_total": 2}}
 
-    def engine_v2(url, screenshot_path=None, depth=None):
+    def engine_v2(url, screenshot_path=None, depth=None, pages=None):
         return {"url": url, "categories": {k: 80 for k in
                     ["accessibility", "usability", "gigw", "design", "performance", "responsiveness", "content", "trust"]},
                 "cwv": {}, "findings": [
@@ -277,7 +277,7 @@ def test_worker_full_pipeline(client, ctx, verified_domain, db, monkeypatch):
     from app import worker
     from app.services import pdf_audit, crux, design_cv, ml_priority
 
-    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None: {
+    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None, pages=None: {
         "url": url,
         "categories": {"accessibility": 80, "usability": 70, "gigw": 75, "design": 70,
                        "performance": 90, "responsiveness": 80, "content": 60, "trust": 85},
@@ -365,7 +365,7 @@ def test_worker_ml_advisory(client, ctx, verified_domain, db, monkeypatch):
     """The advisory anomaly model adds a finding + anomaly_score, out of the score path."""
     from app import worker
     from app.services import ml_anomaly
-    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None: {
+    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None, pages=None: {
         "url": url, "categories": {k: 70 for k in
             ["accessibility","usability","gigw","design","performance","responsiveness","content","trust"]},
         "cwv": {}, "findings": []})
@@ -393,7 +393,7 @@ def test_remediation_missing_task(client, ctx):
 def test_integrity_flags_gaming_and_caps_verdict(client, ctx, verified_domain, db, monkeypatch):
     """An engine overlay finding -> audit.integrity.flagged and a capped verdict."""
     from app import worker
-    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None: {
+    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None, pages=None: {
         "url": url, "categories": {k: 92 for k in
             ["accessibility", "usability", "gigw", "design", "performance", "responsiveness", "content", "trust"]},
         "cwv": {}, "findings": [{"category": "accessibility", "severity": "high",
@@ -410,7 +410,7 @@ def test_remediation_ai_enrichment_opt_in(client, ctx, verified_domain, db, monk
     """?enrich=1 adds advisory LLM guidance when enabled; deterministic guidance stays."""
     from app import worker
     from app.services import llm_advisor
-    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None: {
+    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None, pages=None: {
         "url": url, "categories": {k: 70 for k in
             ["accessibility", "usability", "gigw", "design", "performance", "responsiveness", "content", "trust"]},
         "cwv": {}, "findings": [{"category": "trust", "severity": "medium", "guideline": "Security",
@@ -435,7 +435,7 @@ def test_remediation_ai_enrichment_opt_in(client, ctx, verified_domain, db, monk
 def test_list_audits_org_fenced(client, ctx, verified_domain, db, monkeypatch):
     """GET /v1/audits returns the org's audits; another org never sees them."""
     from app import worker, security
-    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None: {
+    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None, pages=None: {
         "url": url, "categories": {k: 70 for k in
             ["accessibility", "usability", "gigw", "design", "performance", "responsiveness", "content", "trust"]},
         "cwv": {}, "findings": []})
@@ -816,3 +816,58 @@ def test_counts_span_the_whole_subject_not_the_filtered_page(client, ctx, db):
     assert body["decided"] == 1
     assert body["page_decided"] == 0        # ...and none of it is on this page
     assert all(i["category"] == first["category"] for i in body["items"])
+
+
+# ---------------------------------------------------------------------------
+# Hand-listed pages. They seed the crawl, and they are bounded by the same
+# ownership rule as everything else: invariant #4 does not stop at the host.
+# ---------------------------------------------------------------------------
+
+def test_named_pages_are_stored_on_the_audit_scope(client, ctx, verified_domain, db):
+    from app import models
+    r = client.post("/v1/audits", headers=ctx["headers"], json={
+        "domain_id": str(verified_domain.id), "depth": 5,
+        "pages": [f"https://{verified_domain.url}/services",
+                  f"{verified_domain.url}/contact"],       # scheme optional
+    })
+    assert r.status_code == 202, r.text
+    audit = db.get(models.Audit, r.json()["task_id"])
+    assert audit.scope["pages"] == [f"https://{verified_domain.url}/services",
+                                    f"https://{verified_domain.url}/contact"]
+
+
+def test_named_pages_must_be_on_the_verified_domain(client, ctx, verified_domain):
+    """Another host is a request to crawl something this organisation has not
+    proven it controls — refused, not silently dropped."""
+    r = client.post("/v1/audits", headers=ctx["headers"], json={
+        "domain_id": str(verified_domain.id),
+        "pages": ["https://elsewhere.gov.in/page"],
+    })
+    assert r.status_code == 400
+    assert "not on" in r.json()["detail"]
+
+
+def test_named_pages_reject_a_non_government_host(client, ctx, verified_domain):
+    r = client.post("/v1/audits", headers=ctx["headers"], json={
+        "domain_id": str(verified_domain.id), "pages": ["https://example.com/page"],
+    })
+    assert r.status_code == 400
+
+
+def test_named_pages_cannot_exceed_the_crawl_budget(client, ctx, verified_domain):
+    r = client.post("/v1/audits", headers=ctx["headers"], json={
+        "domain_id": str(verified_domain.id), "depth": 2,
+        "pages": [f"https://{verified_domain.url}/a",
+                  f"https://{verified_domain.url}/b",
+                  f"https://{verified_domain.url}/c"],
+    })
+    assert r.status_code == 400
+    assert "budget is 2" in r.json()["detail"]
+
+
+def test_named_pages_are_optional(client, ctx, verified_domain, db):
+    from app import models
+    r = client.post("/v1/audits", headers=ctx["headers"],
+                    json={"domain_id": str(verified_domain.id)})
+    assert r.status_code == 202
+    assert db.get(models.Audit, r.json()["task_id"]).scope["pages"] == []

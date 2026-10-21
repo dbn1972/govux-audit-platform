@@ -8,7 +8,7 @@ def test_reject_non_gov_url(client):
 
 def test_public_scan_lifecycle(client, db, monkeypatch):
     from app import worker, public_worker
-    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None: {
+    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None, pages=None: {
         "url": url, "categories": {k: 70 for k in
             ["accessibility", "usability", "gigw", "design", "performance", "responsiveness", "content", "trust"]},
         "cwv": {"lcp_ms": 3000},

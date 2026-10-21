@@ -53,7 +53,7 @@ describe("New Audit — real domains, real ids", () => {
     await screen.findByRole("combobox");           // domains loaded
     await userEvent.click(screen.getByRole("button", { name: /Submit/i }));
 
-    await waitFor(() => expect(submitAudit).toHaveBeenCalledWith("uuid-verified-1", 10));
+    await waitFor(() => expect(submitAudit).toHaveBeenCalledWith("uuid-verified-1", 10, []));
     expect(push).toHaveBeenCalledWith("/audits/task-xyz");
   });
 
@@ -67,7 +67,7 @@ describe("New Audit — real domains, real ids", () => {
     render(<NewAudit />);
     await screen.findByRole("combobox");
     await userEvent.click(screen.getByRole("button", { name: /Submit/i }));
-    await waitFor(() => expect(submitAudit).toHaveBeenCalledWith("uuid-verified-2", 10));
+    await waitFor(() => expect(submitAudit).toHaveBeenCalledWith("uuid-verified-2", 10, []));
   });
 
   /* setDomains([]) in the catch was indistinguishable from a genuinely empty
@@ -79,6 +79,37 @@ describe("New Audit — real domains, real ids", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/Service unavailable/);
     expect(screen.queryByText(/no verified domains yet/i)).not.toBeInTheDocument();
     expect(screen.getByText(/could not be loaded/i)).toBeInTheDocument();
+  });
+
+  /* The engine chose every page but the homepage, so a team that cared about
+     one service journey could only run the audit and hope it was sampled. */
+  it("sends the pages the requester named, to seed the crawl", async () => {
+    listDomains.mockResolvedValue([{ id: "d1", url: "posts.gov.in", verify_status: "verified" }]);
+    submitAudit.mockResolvedValue({ task_id: "t1" });
+    render(<NewAudit />);
+    await screen.findByRole("combobox");
+    await userEvent.click(screen.getByRole("button", { name: /Choose specific pages/i }));
+    await userEvent.type(screen.getByLabelText(/Pages to include/i),
+      "https://posts.gov.in/track{enter}https://posts.gov.in/contact");
+    await userEvent.click(screen.getByRole("button", { name: /Submit/i }));
+    await waitFor(() => expect(submitAudit).toHaveBeenCalledWith("d1", 10,
+      ["https://posts.gov.in/track", "https://posts.gov.in/contact"]));
+  });
+
+  /* The API refuses a list longer than the budget; saying so here beats a 400
+     after the click. */
+  it("blocks submission when more pages are listed than the budget allows", async () => {
+    listDomains.mockResolvedValue([{ id: "d1", url: "posts.gov.in", verify_status: "verified" }]);
+    render(<NewAudit />);
+    await screen.findByRole("combobox");
+    await userEvent.click(screen.getByRole("button", { name: /1 page$/ }));   // budget of 1
+    await userEvent.click(screen.getByRole("button", { name: /Choose specific pages/i }));
+    await userEvent.type(screen.getByLabelText(/Pages to include/i),
+      "https://posts.gov.in/a{enter}https://posts.gov.in/b");
+    expect(await screen.findByText(/2 pages listed but the budget is 1/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Submit/i })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: /Submit/i }));
+    expect(submitAudit).not.toHaveBeenCalled();
   });
 
   it("shows a register-and-verify prompt when there are no verified domains", async () => {

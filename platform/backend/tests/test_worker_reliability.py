@@ -47,7 +47,7 @@ def test_handle_does_not_ack_a_failed_job_so_it_stays_pending(monkeypatch):
 
 # ---------- 2. cache invalidation after a completed audit -------------------
 
-def _reachable_engine(url, screenshot_path=None, depth=None):
+def _reachable_engine(url, screenshot_path=None, depth=None, pages=None):
     return {
         "url": url,
         "categories": {"accessibility": 80, "usability": 70, "gigw": 75, "design": 70,

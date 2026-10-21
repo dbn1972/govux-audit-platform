@@ -28,13 +28,17 @@ COMPAT = os.path.join(os.path.dirname(__file__), "..", "audit_engine", "compat.j
 
 
 def run_engine(domain_url: str, screenshot_path: str | None = None,
-               depth: int | None = None) -> dict:
+               depth: int | None = None, pages: list[str] | None = None) -> dict:
     """Invoke the Node audit runner and return its JSON result."""
     payload = {"url": domain_url}
     if screenshot_path:
         payload["screenshotPath"] = screenshot_path
     if depth is not None:
         payload["depth"] = depth
+    # pages the requester named: the engine audits these first, then tops the
+    # budget up with its own sampling
+    if pages:
+        payload["pages"] = pages
     proc = subprocess.run(
         ["node", ENGINE, json.dumps(payload)],
         capture_output=True, text=True, timeout=600,
@@ -142,8 +146,10 @@ def process(task_id: str, payload: dict):
 
         # --- run the deterministic engine (real checks) ---
         shot = f"/tmp/govux_shot_{task_id}.jpg"
-        depth = (payload.get("scope") or {}).get("depth")
-        result = run_engine(payload.get("domain") or domain.url, screenshot_path=shot, depth=depth)
+        scope = payload.get("scope") or {}
+        depth = scope.get("depth")
+        result = run_engine(payload.get("domain") or domain.url, screenshot_path=shot,
+                            depth=depth, pages=scope.get("pages") or None)
         audit.status = "analyzing"; db.commit(); queue.set_status(task_id, "analyzing")
 
         categories = dict(result["categories"])

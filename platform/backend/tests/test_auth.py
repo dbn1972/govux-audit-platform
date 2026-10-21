@@ -228,7 +228,7 @@ def test_assessor_cannot_update_organisation(client, db):
 
 def test_state_code_populates_the_national_states_rollup(client, ctx, verified_domain, monkeypatch):
     from app import worker
-    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None: {
+    monkeypatch.setattr(worker, "run_engine", lambda url, screenshot_path=None, depth=None, pages=None: {
         "url": url, "categories": {k: 70 for k in
             ["accessibility", "usability", "gigw", "design", "performance", "responsiveness", "content", "trust"]},
         "cwv": {}, "findings": []})
