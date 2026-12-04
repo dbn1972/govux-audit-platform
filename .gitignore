@@ -66,3 +66,9 @@ platform/deploy-out/
 # Air-gapped bundles (large; contain images)
 platform/govux-airgap-*
 govux-airgap-*
+
+# ---- Cleanup 2026-12-04: stop scratch/leakage debris reappearing ----
+scratch/
+.scratch-*
+# Generated status-report deliverables (keep on disk, not in git)
+CivitasOne-Development-Status-Report.*
